@@ -152,10 +152,10 @@ class AppDelegate: NSObject, NSMenuItemValidation {
     }
 
     private func toggleAddingToLoginItems(_ isEnable: Bool) {
-        let appPath = Bundle.main.bundlePath
-        LoginServiceKit.removeLoginItems(at: appPath)
-        guard isEnable else { return }
-        LoginServiceKit.addLoginItems(at: appPath)
+        // LoginServiceKit uses LSSharedFileList* APIs (deprecated since 10.11) which crash under
+        // the macOS 26 / Xcode 26 SDK runtime. Fork-local: disable login-item management —
+        // the upstream app at /Applications/Clipy.app handles Launch-at-Login for the user.
+        _ = isEnable
     }
 
     private func reflectLoginItemState() {
@@ -168,6 +168,11 @@ class AppDelegate: NSObject, NSMenuItemValidation {
 extension AppDelegate: NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
+        // Force light appearance — Clipy's controls and XIBs are built around a light color palette;
+        // under macOS 11+ without this, popup/textfield controls inherit dark styling and become unreadable.
+        if #available(macOS 10.14, *) {
+            NSApp.appearance = NSAppearance(named: .aqua)
+        }
         // Environments
         AppEnvironment.replaceCurrent(environment: AppEnvironment.fromStorage())
         // UserDefaults
