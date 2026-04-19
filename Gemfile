@@ -1,7 +1,7 @@
 source 'https://rubygems.org'
 
-gem 'cocoapods'
-gem 'fastlane'
+gem 'cocoapods', '~> 1.15'
+gem 'fastlane', '~> 2.222'
 gem 'danger'
 gem 'danger-swiftlint'
 
