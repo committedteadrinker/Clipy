@@ -11,6 +11,13 @@
 
 Clipy is a Clipboard extension app for macOS.
 
+> [!WARNING]
+> **This is a personal fork for local use only.**
+>
+> This branch targets Apple Silicon (arm64) natively on macOS 12+ and ships no notarization, no Sparkle updates, and no distribution pipeline. Do **not** install this as a replacement for the [upstream Clipy](https://github.com/Clipy/Clipy).
+>
+> The fork is rebranded (`CFBundleIdentifier = com.clipy-app.ClipyForkLocal`, `CFBundleDisplayName = "Clipy - fork local"`) so it coexists with the official release without clobbering its preferences or Accessibility grants.
+
 ---
 
 __Requirement__: macOS 10.10 Yosemite or higher
@@ -19,16 +26,93 @@ __Distribution Site__ : <https://clipy-app.com>
 
 <img src="http://clipy-app.com/img/screenshot1.png" width="400">
 
-### Development Environment
-* macOS 10.15 Catalina
-* Xcode 12.2
-* Swift 5.3
+### How to Build (this fork)
 
-### How to Build
-0. Move to the project root directory
-1. `bundle install --path=vendor/bundle && bundle exec pod install`
-2. Open `Clipy.xcworkspace` on Xcode.
-3. build.
+#### Prerequisites
+- Apple Silicon Mac (M1/M2/M3 or later) running macOS 12 Monterey or higher
+- Xcode 15 or later (tested on Xcode 26.3)
+- Homebrew Ruby 3.1 or later on `PATH`. macOS system Ruby (`/usr/bin/ruby`, 2.6) is too old for modern CocoaPods. Install via `brew install ruby` and prepend `/opt/homebrew/opt/ruby/bin` to your `PATH`.
+
+#### One-time Xcode setup
+```bash
+sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+sudo xcodebuild -runFirstLaunch   # installs CoreSimulator and other components if missing
+sudo xcodebuild -license accept
+```
+
+#### Build
+```bash
+git clone https://github.com/committedteadrinker/Clipy.git
+cd Clipy
+bundle install                  # installs cocoapods, fastlane
+bundle exec pod install         # Podfile's post_install patches LoginServiceKit for Xcode 26
+open Clipy.xcworkspace          # NOT Clipy.xcodeproj — the workspace carries the CocoaPods wiring
+```
+
+Pick the `Clipy` scheme in Xcode and ⌘B. Or build from CLI:
+
+```bash
+xcodebuild \
+  -workspace Clipy.xcworkspace \
+  -scheme Clipy \
+  -configuration Release \
+  -derivedDataPath build \
+  -destination 'platform=macOS,arch=arm64' \
+  build
+```
+
+Install and launch:
+
+```bash
+cp -R build/Build/Products/Release/Clipy.app "/Applications/Clipy Fork.app"
+open "/Applications/Clipy Fork.app"
+```
+
+Grant Accessibility permission when macOS prompts (**System Settings → Privacy & Security → Accessibility**). Required for the paste-injection feature.
+
+#### Optional: self-sign with a stable identity
+
+The project uses ad-hoc code signing (`CODE_SIGN_IDENTITY = "-"`) out of the box. Every rebuild produces a different code hash, which invalidates the Accessibility grant — macOS re-prompts on each new build. For daily use, create a self-signed cert once and point the project at it:
+
+```bash
+CERT_CN="My Clipy Dev Cert"        # pick any name
+WORK=$(mktemp -d) && cd "$WORK"
+
+# 1. Generate a 10-year self-signed code-signing cert
+openssl genrsa -out key.pem 2048
+openssl req -new -x509 -nodes -days 3650 \
+  -key key.pem -out cert.pem \
+  -subj "/CN=$CERT_CN" \
+  -addext "extendedKeyUsage=critical,codeSigning" \
+  -addext "keyUsage=critical,digitalSignature" \
+  -addext "basicConstraints=critical,CA:FALSE"
+
+# 2. Bundle as PKCS12 using legacy algorithms that Apple's `security` tool accepts
+openssl pkcs12 -export \
+  -inkey key.pem -in cert.pem -out bundle.p12 \
+  -name "$CERT_CN" -password pass:temp \
+  -macalg SHA1 -certpbe PBE-SHA1-3DES -keypbe PBE-SHA1-3DES
+
+# 3. Import into your login keychain and grant codesign access
+security import bundle.p12 \
+  -k "$HOME/Library/Keychains/login.keychain-db" \
+  -P "temp" \
+  -T /usr/bin/codesign -T /usr/bin/security
+
+# 4. Trust for code signing (user domain; may show one auth prompt)
+security add-trusted-cert -r trustRoot -p codeSign cert.pem
+
+# Confirm the identity is usable
+security find-identity -v -p codesigning | grep "$CERT_CN"
+
+cd - && rm -rf "$WORK"
+```
+
+Then in Xcode → **Clipy target → Build Settings → Signing → Code Signing Identity**, set the value to the cert name you chose (e.g. `My Clipy Dev Cert`). Rebuild.
+
+> **Do not commit this change.** The cert name is specific to your keychain; committing it would break builds for anyone else cloning the fork.
+
+macOS now matches the Accessibility grant against the cert's designated requirement rather than the per-build code hash, so it persists across rebuilds.
 
 ### Contributing
 1. Fork it ( https://github.com/Clipy/Clipy/fork )
